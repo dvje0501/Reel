@@ -1,0 +1,46 @@
+name: Reel
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install yt-dlp in an isolated environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/reel"
+          "$RUNNER_TEMP/reel/bin/python" -m pip install yt-dlp
+          echo "$RUNNER_TEMP/reel/bin" >> "$GITHUB_PATH"
+      - name: Check syntax, local downloads and ZIP contents
+        run: bash tests/check.sh
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git archive --format=zip --prefix=Reel/ -o Reel.zip HEAD -- Reel.command README.md LICENSE
+          unzip -t Reel.zip
+          gh release create "$GITHUB_REF_NAME" Reel.zip --verify-tag \
+            --title "Reel $GITHUB_REF_NAME" --generate-notes \
+            --notes 'Download Reel.zip below for macOS. Unzip it and follow README.md to install dependencies and launch Reel.command. Site availability and account permissions vary.'
